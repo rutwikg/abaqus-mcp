@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .config import CONFIG, AbaqusConfig
+from .launch import run_abaqus
+from .names import check_name
 from .runner import SolverNotFound
 
 _CAPTURE = Path(__file__).resolve().parent / "scripts_py27" / "capture_odb.py"
@@ -41,7 +42,7 @@ def render_odb(
     timeout_s: int = 600,
 ) -> Dict[str, Any]:
     """Write a PNG of ``job_name``'s results. Returns a result dict."""
-    job_dir = cfg.runs_dir / job_name
+    job_dir = cfg.runs_dir / check_name(job_name)
     odb = job_dir / (job_name + ".odb")
     if not odb.is_file():
         return {"ok": False, "error": "no .odb for job %r at %s" % (job_name, odb)}
@@ -67,15 +68,13 @@ def render_odb(
     (job_dir / "capture_args.json").write_text(json.dumps(args, indent=2))
     shutil.copyfile(_CAPTURE, job_dir / "capture_odb.py")
     res_file = job_dir / "capture_result.json"
-    if res_file.exists():
-        res_file.unlink()
+    for stale in (res_file, job_dir / (base + ".png")):
+        if stale.exists():
+            stale.unlink()
 
-    # Bare script name with cwd set to the job dir: a path containing a space
-    # does not survive the Abaqus command line.
-    cmd = ["cmd", "/c", cfg.command, "viewer", "noGUI=capture_odb.py"]
-    proc = subprocess.run(cmd, cwd=str(job_dir), capture_output=True,
-                          text=True, timeout=timeout_s)
-    log = "\n".join(((proc.stdout or "") + (proc.stderr or "")).splitlines()[-30:])
+    # Bare script name with cwd set: a path with a space does not survive.
+    done = run_abaqus(cfg, ["viewer", "noGUI=capture_odb.py"], job_dir, timeout_s)
+    log = "\n".join(done.output.splitlines()[-30:])
 
     if not res_file.exists():
         return {"ok": False, "error": "viewer produced no result file", "log": log}

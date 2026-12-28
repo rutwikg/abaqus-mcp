@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .config import CONFIG, AbaqusConfig
+from .launch import run_abaqus
+from .names import check_name
 from .runner import SolverNotFound
 
 _EXTRACTOR = Path(__file__).resolve().parent / "scripts_py27" / "extract_odb.py"
@@ -23,23 +24,30 @@ def extract_results(
     job_name: str, cfg: AbaqusConfig = CONFIG, timeout_s: int = 600
 ) -> Dict[str, Any]:
     """Return {ok, steps:[...], error?} for a job's .odb."""
-    if not cfg.available():
-        raise SolverNotFound("Abaqus command '%s' not found." % cfg.command)
-    job_dir = cfg.job_dir(job_name)
+    job_dir = Path(cfg.runs_dir) / check_name(job_name)
     odb = job_dir / (job_name + ".odb")
     if not odb.is_file():
         return {"ok": False, "error": "no .odb for job '%s'" % job_name, "steps": []}
 
-    shutil.copyfile(_EXTRACTOR, job_dir / "extract_odb.py")
+    # Opening a large .odb takes a while, so reuse an extraction that is newer
+    # than both the results and the extractor itself.
     result_file = job_dir / "results.json"
+    if result_file.is_file() and result_file.stat().st_mtime > max(
+            odb.stat().st_mtime, _EXTRACTOR.stat().st_mtime):
+        cached = json.loads(result_file.read_text())
+        if cached.get("status") == "ok":
+            return {"ok": True, "steps": cached.get("steps", [])}
+
+    if not cfg.available():
+        raise SolverNotFound("Abaqus command '%s' not found. Set ABAQUS_AGENT_COMMAND."
+                             % cfg.command)
+    shutil.copyfile(_EXTRACTOR, job_dir / "extract_odb.py")
     if result_file.exists():
         result_file.unlink()
 
-    cmd = ["cmd", "/c", cfg.command, "python", "extract_odb.py", odb.name]
-    proc = subprocess.run(cmd, cwd=str(job_dir), capture_output=True, text=True,
-                          timeout=timeout_s)
+    done = run_abaqus(cfg, ["python", "extract_odb.py", odb.name], job_dir, timeout_s)
     if not result_file.exists():
-        tail = "\n".join(((proc.stdout or "") + (proc.stderr or "")).splitlines()[-20:])
+        tail = "\n".join(done.output.splitlines()[-20:])
         return {"ok": False, "error": "extractor produced no output", "log": tail,
                 "steps": []}
     res = json.loads(result_file.read_text())

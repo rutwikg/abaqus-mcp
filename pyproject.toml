@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "abaqus-mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "MCP server for Abaqus/Standard FEA: builds models, runs jobs, and autonomously diagnoses and fixes solver failures"
 readme = "README.md"
 # mcp 2.x requires >=3.10, so claiming 3.9 makes the project unresolvable:
@@ -23,7 +23,8 @@ classifiers = [
 # Capped at <3: server.py targets the mcp 2.x API (`mcp.server.mcpserver.
 # MCPServer`, `@server.tool()`), not the older FastMCP one. A major bump is
 # free to move that import, which would break every fresh install.
-dependencies = ["mcp>=2.0.0,<3"]
+# 2.3 is the last SDK for Python 3.10; 2.4 and later need 3.11. Both are tested.
+dependencies = ["mcp>=2.3.0,<3"]
 
 [project.urls]
 Homepage = "https://github.com/rutwikg/abaqus-mcp"

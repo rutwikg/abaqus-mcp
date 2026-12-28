@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .config import CONFIG, AbaqusConfig
+from .launch import run_abaqus
 from .loop import LoopResult, autocorrect_run
 from .meshfix import is_mesh_failure, mesh_failure_categories, refine_mesh
+from .names import check_name
 from .runner import SolverNotFound
 from .spec import validate_spec
 
@@ -44,7 +45,7 @@ def build_deck_from_spec(
         )
 
     job_name = job_name or spec.get("model_name", "model")
-    work = cfg.job_dir(job_name)
+    work = cfg.job_dir(check_name(job_name))
 
     # For CAD geometry, resolve the file path to absolute so CAE finds it from
     # the job cwd. Parametric geometry has no file.
@@ -68,12 +69,10 @@ def build_deck_from_spec(
     if result_file.exists():
         result_file.unlink()
 
-    cmd = ["cmd", "/c", cfg.command, "cae", "noGUI=build_from_spec.py"]
     start = time.time()
-    proc = subprocess.run(cmd, cwd=str(work), capture_output=True, text=True,
-                          timeout=timeout_s)
+    done = run_abaqus(cfg, ["cae", "noGUI=build_from_spec.py"], work, timeout_s)
     elapsed = time.time() - start
-    log_tail = "\n".join(((proc.stdout or "") + (proc.stderr or "")).splitlines()[-40:])
+    log_tail = "\n".join(done.output.splitlines()[-40:])
 
     if not result_file.exists():
         return {"ok": False, "inp": None,
@@ -124,7 +123,7 @@ def build_and_run_spec(
             # A CAE build failure is usually meshing giving up on the geometry,
             # which is exactly what refinement addresses -- so retry rather
             # than bailing on the first failure as this used to.
-            refined = refine_mesh(spec, attempt)
+            refined = refine_mesh(spec, attempt) if attempt < max_remesh else None
             if refined is None:
                 return {"phase": "build", "build": build, "run": None,
                         "succeeded": False, "remeshes": remesh_history,
@@ -151,8 +150,9 @@ def build_and_run_spec(
                 "caveats": [c for c in caveats if c],
             }
 
-        # Mesh-level failure: refine the spec and rebuild.
-        refined = refine_mesh(spec, attempt)
+        # Mesh-level failure: refine the spec and rebuild, unless this was the
+        # last pass, when announcing another refinement would be untrue.
+        refined = refine_mesh(spec, attempt) if attempt < max_remesh else None
         if refined is None:
             narratives.append(
                 "Mesh failure persists (%s) but refinement is exhausted -- the "
@@ -171,6 +171,4 @@ def build_and_run_spec(
         caveats.append(fix.caveat)
         narratives.append("REMESH -> %s" % fix.description)
 
-    return {"phase": "run", "build": None, "run": "\n\n".join(narratives),
-            "succeeded": False, "remeshes": remesh_history,
-            "caveats": [c for c in caveats if c]}
+    raise AssertionError("unreachable: the last pass always returns")

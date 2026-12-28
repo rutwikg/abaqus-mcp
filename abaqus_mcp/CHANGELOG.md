@@ -6,6 +6,56 @@ All notable changes to abaqus-mcp. Readable from any MCP client via the
 Format follows [Keep a Changelog](https://keepachangelog.com/); this project
 uses [semantic versioning](https://semver.org/).
 
+## [0.4.0] - Unreleased
+
+The server layer rebuilt for the 2026-07-28 MCP revision. **Tool results and some
+arguments changed; see Upgrading.**
+
+### Changed
+
+- **Solving no longer blocks the call.** Every tool that solves or meshes starts a
+  background run, waits `wait_s` in case it is quick, and returns a `run_id`.
+  Runs are stored on disk, so another session can pick them up.
+  `survives_client` says whether closing the client may stop the run.
+- **Every run is judged.** `outcome` is `valid`, `unverified`, `rejected` or
+  `not_converged`, so a contaminated run no longer reads as a success. In sweeps,
+  a design with no energy history is now `unverified` instead of `valid`.
+- Results are typed and structured, tools carry titles and annotations, and
+  failures are reported as errors rather than as ordinary text.
+- Needs `mcp` 2.3 or later. Tested on 2.3.0 and 2.4.1.
+
+### Added
+
+- `get_run`, `list_runs` and `cancel_run`. Cancelling stops the solver itself.
+- `render_result_image`, returned as an image. The crash that kept it out of 0.3.0
+  came from closing the database after the picture had been written.
+- Job files and this changelog as MCP resources.
+- Sweeps accept designs given as specs. Before, these were always abandoned.
+- `tests/test_server.py`: real MCP sessions and processes, no licence needed.
+
+### Fixed
+
+- `python -m abaqus_mcp.server` was missing the last 9 tools.
+- **Security:** job names and file extensions could read files outside the runs
+  directory, and a job name could add a command to the solver's command line.
+- A job that died early could report the previous run's success, because old
+  output files were not cleared.
+- A timeout killed the launcher and left the solver running with its licences.
+- `build_and_simulate` crashed when mesh refinement was exhausted.
+- Abaqus was always started through `cmd`, so nothing could run on Linux. The new
+  path is not yet tested against a Linux installation.
+
+### Removed
+
+- `greeting`; `get_parametric_spec_template`, now `get_spec_template(kind=...)`;
+  and the `sse` transport, which MCP has deprecated.
+
+### Upgrading
+
+- If a result has `state` `queued` or `running`, call `get_run` with its `run_id`.
+- `spec`, `designs` and `edits` are now objects. They replace `spec_json`,
+  `designs_json` and `edits_json`.
+
 ## [0.3.0] - 2026-09-17
 
 Four new tools, and the first ones that judge a result rather than just

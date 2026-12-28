@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Union
 from .config import CONFIG, AbaqusConfig
 from .fixes import FixAction, FixRule, choose_and_apply, diagnose
 from .inp import Deck
+from .names import name_from_stem
 from .report import JobReport
 from .runner import run_job, stage_deck
 
@@ -93,7 +94,7 @@ def autocorrect_run(
     cfg: AbaqusConfig = CONFIG,
 ) -> LoopResult:
     src = Path(inp_path)
-    job_name = job_name or src.stem
+    job_name = job_name or name_from_stem(src.stem)
     staged = stage_deck(src, job_name, cfg)
     job_dir = staged.parent
 

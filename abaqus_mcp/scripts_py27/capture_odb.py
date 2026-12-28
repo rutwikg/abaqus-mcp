@@ -124,7 +124,8 @@ def main():
     session.pngOptions.setValues(imageSize=(width, height))
     session.printToFile(fileName=base, format=PNG,
                         canvasObjects=(vp,))
-    odb.close()
+    # No odb.close(): closing a database the viewport still shows crashes the
+    # viewer kernel (access violation) after the image is written.
 
     png = base + ".png"
     write("ok", "captured", png=os.path.abspath(png),
