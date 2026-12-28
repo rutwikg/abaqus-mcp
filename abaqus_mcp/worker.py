@@ -37,17 +37,23 @@ def _finish(solved: bool, text: str, job: str, quasi_static: bool) -> Dict[str, 
     return out
 
 
+def _prechecks(inp_path: str) -> str:
+    from .preflight import check_deck, format_findings
+    found = check_deck(inp_path)
+    return format_findings(found) + "\n\n" if found else ""
+
+
 def _simulate(target: str, p: Dict[str, Any]) -> Dict[str, Any]:
     from .runner import run_deck
     rep = run_deck(p["inp_path"], job_name=target, cpus=p["cpus"], timeout_s=p["timeout_s"])
-    return _finish(rep.succeeded, rep.summary(), target, p["quasi_static"])
+    return _finish(rep.succeeded, _prechecks(p["inp_path"]) + rep.summary(), target, p["quasi_static"])
 
 
 def _autocorrect(target: str, p: Dict[str, Any]) -> Dict[str, Any]:
     from .loop import autocorrect_run
     r = autocorrect_run(p["inp_path"], job_name=target, max_iters=p["max_iters"],
                         cpus=p["cpus"], timeout_s=p["timeout_s"])
-    text = "%s\n\nWorking deck: %s" % (r.narrative(), r.working_deck)
+    text = "%s%s\n\nWorking deck: %s" % (_prechecks(p["inp_path"]), r.narrative(), r.working_deck)
     return _finish(r.succeeded, text, target, p["quasi_static"])
 
 

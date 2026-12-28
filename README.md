@@ -123,6 +123,7 @@ abaqus_mcp/
     worker.py        # the detached process behind each run
     launch.py        # start Abaqus, and stop its whole process tree
     names.py         # job-name checks
+    preflight.py     # checks on a deck before it runs
     validity.py      # can a completed result be believed?
     sweep.py         # sweeps and the parked-failure queue
     render.py        # contour plots as images
@@ -137,6 +138,7 @@ tests/
     test_fix_rules.py
     test_meshfix.py
     test_server.py   # real MCP sessions against a fake solver
+    test_preflight.py
     test_sweep.py
     test_validity.py
     test_changelog.py
@@ -147,7 +149,8 @@ runs/                # job output (gitignored)
 
 ## Requirements
 
-- **Abaqus** (developed against 2022) with a working license, on `PATH` or in
+- **Abaqus** (tested on 2022; 2024 and later, which use Python 3, are supported
+  but untested) with a working license, on `PATH` or in
   `C:\SIMULIA\Commands`.
 - **Python 3.10+** for the server. This is *separate* from the Python 2.7 that
   Abaqus bundles — do not install anything into the Abaqus interpreter.

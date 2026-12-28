@@ -49,7 +49,8 @@ server = MCPServer(
     version=__version__,
     instructions=(
         "Build, run, repair and judge Abaqus simulations. Start with "
-        "check_environment. Solving tools return a run_id: if state is 'queued' or "
+        "check_environment, and use inspect_deck before running a deck you did not "
+        "write. Solving tools return a run_id: if state is 'queued' or "
         "'running', call get_run with it rather than starting the job again. Read "
         "'outcome', not just 'state': 'completed' means the work finished, 'valid' "
         "means the energy balance supports the answer, 'unverified' means it could "
@@ -517,7 +518,9 @@ def inspect_deck(inp_path: str) -> str:
 
     Reports the mesh, materials, sections, sets, steps, loads and boundary
     conditions a deck defines, plus any references pointing at names the deck
-    never defines. Reads the file only: no solver, no licence token.
+    never defines. Also checks for mistakes Abaqus accepts silently: mixed
+    units, missing density, over-long lines, nothing holding the model, no energy
+    output. Reads the file only: no solver, no licence token.
 
     Args:
         inp_path: Path to the .inp deck, or a job name under the runs directory.
@@ -587,6 +590,8 @@ def inspect_deck(inp_path: str) -> str:
         out.append("autocorrect_simulation can usually repair these.")
     else:
         out.append("No dangling set/material references.")
+    from .preflight import check_deck, format_findings
+    out += ["", format_findings(check_deck(p))]
     return "\n".join(out)
 
 
