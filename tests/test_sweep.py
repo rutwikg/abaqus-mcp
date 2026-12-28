@@ -114,6 +114,19 @@ def test_converged_but_rejected_is_parked():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_unchecked_design_is_not_called_valid():
+    tmp = tempfile.mkdtemp()
+    try:
+        v = Verdict(True, checks=["NOT CHECKED"])
+        v.checked = False
+        patch({"loop": lambda *a, **k: loop_result(True), "assess": lambda res, **k: v})
+        state, cfg = run(tmp, [sw.Design("d8", {}, inp="x.inp")])
+        assert state["d8"].status == sw.STATUS_UNVERIFIED, state["d8"]
+        print("OK unchecked design reported as unverified")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_unbuildable_design_is_abandoned_not_skipped():
     tmp = tempfile.mkdtemp()
     try:
@@ -325,6 +338,7 @@ if __name__ == "__main__":
     test_valid_design_is_not_parked()
     test_failed_design_is_parked_with_diagnostics()
     test_converged_but_rejected_is_parked()
+    test_unchecked_design_is_not_called_valid()
     test_unbuildable_design_is_abandoned_not_skipped()
     test_runner_crash_leaves_a_record_not_a_gap()
     test_resume_skips_terminal_and_retries_parked()

@@ -14,10 +14,10 @@ git clone https://github.com/rutwikg/abaqus-mcp.git
 cd abaqus-mcp && pip install -e .
 ```
 
-Run the tests. All four are plain scripts — no pytest, no solver, no licence:
+Run the tests. They are plain scripts — no pytest, no solver, no licence:
 
 ```bash
-python tests/test_fix_rules.py && python tests/test_meshfix.py && python tests/test_parsers_smoke.py && python tests/test_spec.py
+for t in tests/test_*.py; do python "$t" || break; done
 ```
 
 Check that your Abaqus is discoverable (this consumes no licence token):
@@ -102,17 +102,6 @@ attempted (a 0.25 mm notch at an 18 mm seed) by locally refining. Messy imported
 CAD with sliver faces is the likely trigger. If you can produce a real
 `negative_jacobian`, that deck is a valuable test fixture.
 
-**Finish the result renderer.** ⚠️ *Written but not shipped.*
-`abaqus_mcp/render.py` plus `scripts_py27/capture_odb.py` produce a PNG contour
-plot on the deformed shape, and the plumbing works -- but `abaqus viewer noGUI`
-dies with `EXCEPTION_ACCESS_VIOLATION` in `ABQvwrK` on the development machine,
-below the Python layer. Probably offscreen rendering with no display context.
-If it runs on your install, re-register the `render_result_image` tool in
-`server.py` -- it is a one-line change. Two traps are already handled in the
-script: a tensor field needs `refinement=(INVARIANT, 'Mises')` with exactly
-that capitalisation, and `printToFile` silently writes nothing if the filename
-contains a dot.
-
 **Contact-specific fix rules.** `contact` failures currently fall through to
 generic increment refinement. Real remedies differ: adjusting initial
 over-closure, softening contact stiffness, adding `*CONTACT CONTROLS`,
@@ -137,6 +126,10 @@ bounding box must come from mesh nodes, not vertices — curved shapes have
 almost no vertices.
 
 ## Larger pieces
+
+**The MCP Tasks extension.** Background runs use our own `run_id` handles, because
+the Python SDK does not implement `io.modelcontextprotocol/tasks` yet. Once it
+does, `runs.py` maps onto it directly.
 
 **Explicit dynamics (`*DYNAMIC, EXPLICIT`).** Currently everything targets
 Abaqus/Standard implicit. Explicit needs its own failure taxonomy — mass

@@ -12,6 +12,7 @@ interactive session either. So the sweep runs as a detached process that:
 Nothing is ever silently dropped. Every design ends in exactly one of:
 
   ``valid``      converged and the energy balance is believable
+  ``unverified`` converged, but the .odb has no energy history to judge it by
   ``parked``     needs judgement -- awaiting a model, with diagnostics attached
   ``abandoned``  given up on, with a recorded human-readable reason
 
@@ -35,15 +36,18 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .config import CONFIG, AbaqusConfig
+from .launch import Cancelled
 from .loop import LoopResult, autocorrect_run
+from .names import check_name
 from .report import JobReport
 from .results import extract_results
 from .validity import ValidityThresholds, ValidityVerdict, assess
 
 STATUS_VALID = "valid"
+STATUS_UNVERIFIED = "unverified"
 STATUS_PARKED = "parked"
 STATUS_ABANDONED = "abandoned"
-TERMINAL = (STATUS_VALID, STATUS_ABANDONED)
+TERMINAL = (STATUS_VALID, STATUS_UNVERIFIED, STATUS_ABANDONED)
 
 
 @dataclass
@@ -69,7 +73,7 @@ class DesignOutcome:
 
 
 def sweep_dir(name: str, cfg: AbaqusConfig = CONFIG) -> Path:
-    d = cfg.runs_dir / "_sweeps" / name
+    d = cfg.runs_dir / "_sweeps" / check_name(name, "sweep name")
     (d / "parked").mkdir(parents=True, exist_ok=True)
     return d
 
@@ -190,7 +194,7 @@ def park(name: str, design: Design, bundle: Dict[str, Any], why: str,
 
 
 def unpark(name: str, design_id: str, cfg: AbaqusConfig = CONFIG) -> bool:
-    p = sweep_dir(name, cfg) / "parked" / (design_id + ".json")
+    p = sweep_dir(name, cfg) / "parked" / (check_name(design_id, "design_id") + ".json")
     if p.is_file():
         p.unlink()
         return True
@@ -218,7 +222,7 @@ def list_parked(name: str, cfg: AbaqusConfig = CONFIG) -> List[Dict[str, Any]]:
 
 def get_parked(name: str, design_id: str,
                cfg: AbaqusConfig = CONFIG) -> Optional[Dict[str, Any]]:
-    p = sweep_dir(name, cfg) / "parked" / (design_id + ".json")
+    p = sweep_dir(name, cfg) / "parked" / (check_name(design_id, "design_id") + ".json")
     if not p.is_file():
         return None
     return json.loads(p.read_text(encoding="utf-8"))
@@ -280,7 +284,8 @@ def evaluate_design(
                             fixes=fixes, elapsed_s=elapsed)
         return out, build_bundle(design, loop, verdict, cfg)
 
-    out = DesignOutcome(design.design_id, STATUS_VALID, design.params,
+    status = STATUS_VALID if getattr(verdict, "checked", True) else STATUS_UNVERIFIED
+    out = DesignOutcome(design.design_id, status, design.params,
                         reason="; ".join(verdict.checks) or "converged",
                         metrics=metrics, attempts=len(loop.attempts),
                         fixes=fixes, elapsed_s=elapsed)
@@ -336,6 +341,8 @@ def run_sweep(
             state[d.design_id] = outcome
             note("%s %s (%s) in %.0fs" % (d.design_id, outcome.status.upper(),
                                           outcome.reason[:80], outcome.elapsed_s))
+        except Cancelled:
+            raise  # stops the sweep; this design stays unrecorded and re-runs
         except Exception as exc:
             # An unexpected crash must still leave a record, not a gap.
             state[d.design_id] = DesignOutcome(

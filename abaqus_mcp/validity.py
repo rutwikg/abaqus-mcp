@@ -43,9 +43,11 @@ class ValidityVerdict:
     failures: List[str] = field(default_factory=list)  # machine labels
     metrics: Dict[str, float] = field(default_factory=dict)
     remedy: Optional[str] = None
+    checked: bool = True  # False when there was no energy history to judge
 
     def summary(self) -> str:
-        head = "PHYSICALLY VALID" if self.valid else "REJECTED -- converged but not believable"
+        head = ("REJECTED -- converged but not believable" if not self.valid
+                else "PHYSICALLY VALID" if self.checked else "NOT VERIFIED")
         lines = [head]
         lines.extend("  " + c for c in self.checks)
         if self.remedy:
@@ -73,6 +75,7 @@ def assess(
 
     steps = [s for s in (results.get("steps") or []) if s.get("energy")]
     if not steps:
+        v.checked = False
         v.checks.append(
             "energy balance NOT CHECKED -- no ALLIE/ALLAE history in the .odb. "
             "Request ALLIE ALLKE ALLAE ALLPD ALLSE ETOTAL as history output."

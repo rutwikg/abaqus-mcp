@@ -1,8 +1,6 @@
 """Drive the Abaqus solver: stage a deck, run it headless, collect a report.
 
-Windows note: the launcher is ``abaqus.bat``. CreateProcess cannot execute a
-.bat directly, so we always invoke through ``cmd /c``. We run with
-``interactive`` so the subprocess lifetime equals the analysis lifetime, which
+Processes are started by :mod:`launch`. We run with ``interactive`` so the subprocess lifetime equals the analysis lifetime, which
 makes completion detection trivial (process exit) while we still read the
 progress files afterwards.
 """
@@ -10,16 +8,22 @@ progress files afterwards.
 from __future__ import annotations
 
 import shutil
-import subprocess
 import time
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Optional, Union
 
 from .config import CONFIG, AbaqusConfig
+from .launch import run_abaqus
+from .names import check_name, name_from_stem
+from .parsers import Diagnostic, JobStatus
 from .report import JobReport, build_report
 
-# Files Abaqus leaves behind that must be cleared before re-running a job name.
-_STALE_ARTIFACTS = (".lck", ".023", ".mdl", ".stt", ".prt", ".sim", ".odb_f")
+# Cleared before a job name is re-run. The outputs matter as much as the locks:
+# a finished .sta is taken as proof of success, so one left over from the last
+# run turns a job that dies early into a false COMPLETED.
+_STALE_ARTIFACTS = (".lck", ".023", ".mdl", ".stt", ".prt", ".sim", ".odb_f",
+                    ".sta", ".msg", ".dat", ".odb", ".log", ".abq", ".pac",
+                    ".res", ".sel")
 
 
 class SolverNotFound(RuntimeError):
@@ -31,7 +35,7 @@ def stage_deck(inp_path: Union[str, Path], job_name: str, cfg: AbaqusConfig = CO
     src = Path(inp_path)
     if not src.is_file():
         raise FileNotFoundError("Input deck not found: %s" % src)
-    job_dir = cfg.job_dir(job_name)
+    job_dir = cfg.job_dir(check_name(job_name))
     dst = job_dir / (job_name + ".inp")
     # The deck may already be the staged file (e.g. exported here by the CAE
     # builder); copying it onto itself would raise SameFileError.
@@ -41,33 +45,21 @@ def stage_deck(inp_path: Union[str, Path], job_name: str, cfg: AbaqusConfig = CO
 
 
 def _clear_stale(job_dir: Path, job_name: str) -> None:
-    """Remove lock/intermediate files from a previous run of this job name."""
-    lck = job_dir / (job_name + ".lck")
-    if lck.exists():
-        try:
-            lck.unlink()
-        except OSError:
-            pass
+    """Remove everything a previous run of this job name left behind."""
     for ext in _STALE_ARTIFACTS:
         f = job_dir / (job_name + ext)
-        if f.exists():
+        for attempt in range(10):
             try:
                 f.unlink()
-            except OSError:
-                pass
-
-
-def _build_command(cfg: AbaqusConfig, job_name: str, cpus: int) -> List[str]:
-    args = [
-        cfg.command,
-        "job=%s" % job_name,
-        "interactive",
-        "ask_delete=OFF",
-    ]
-    if cpus and cpus > 1:
-        args.append("cpus=%d" % cpus)
-    # Route through cmd so the .bat launcher executes.
-    return ["cmd", "/c"] + args
+                break
+            except FileNotFoundError:
+                break
+            except OSError as exc:  # a dying solver can hold a file briefly
+                if attempt == 9:
+                    raise RuntimeError(
+                        "Cannot clear %s from the previous run (%s). Is it open in "
+                        "Abaqus/Viewer?" % (f.name, exc)) from exc
+                time.sleep(0.3)
 
 
 def run_job(
@@ -94,27 +86,13 @@ def run_job(
     _clear_stale(job_dir, job_name)
     cpus = cpus or cfg.default_cpus
     timeout_s = timeout_s or cfg.job_timeout_s
-    cmd = _build_command(cfg, job_name, cpus)
+    args = ["job=%s" % job_name, "interactive", "ask_delete=OFF"]
+    if cpus > 1:
+        args.append("cpus=%d" % cpus)
 
     start = time.time()
-    timed_out = False
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(job_dir),
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-        )
-        returncode = proc.returncode
-        stdout = (proc.stdout or "") + (proc.stderr or "")
-    except subprocess.TimeoutExpired as e:
-        timed_out = True
-        returncode = None
-        stdout = (e.stdout or "") + "\n[runner] TIMEOUT after %ss\n" % timeout_s
-        # Best-effort: kill any lingering solver by removing the lock so a
-        # follow-up run can proceed.
-        _clear_stale(job_dir, job_name)
+    done = run_abaqus(cfg, args, job_dir, timeout_s)
+    returncode, stdout = done.returncode, done.output
     wallclock = time.time() - start
 
     stdout_tail = "\n".join(stdout.splitlines()[-40:])
@@ -125,10 +103,13 @@ def run_job(
         wallclock_s=wallclock,
         stdout_tail=stdout_tail,
     )
-    if timed_out:
-        # Surface the timeout in the report status downstream via stdout tail;
-        # status stays whatever the partial .sta indicated (usually RUNNING).
-        pass
+    if done.timed_out:
+        # The solver is dead, so a half-written .sta must not read as RUNNING.
+        report.status = JobStatus.ABORTED
+        report.msg.diagnostics.append(Diagnostic(
+            kind="error", category="timeout", source="runner",
+            text="stopped after the %ds time limit; raise timeout_s or cut the "
+                 "model down" % timeout_s))
     return report
 
 
@@ -141,6 +122,6 @@ def run_deck(
 ) -> JobReport:
     """Convenience: stage an arbitrary .inp then run it."""
     src = Path(inp_path)
-    job_name = job_name or src.stem
+    job_name = job_name or name_from_stem(src.stem)
     stage_deck(src, job_name, cfg)
     return run_job(job_name, cpus=cpus, timeout_s=timeout_s, cfg=cfg)

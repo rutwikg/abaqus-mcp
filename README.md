@@ -20,7 +20,7 @@ a future local-LLM client) can drive it.
 | Phase | Piece | State |
 |-------|-------|-------|
 | 1 | Solver runner + `.sta`/`.msg`/`.dat` parsers + combined report | ✅ validated on real jobs |
-| 2 | MCP server (`abaqus-mcp`, 13 tools) | ✅ working |
+| 2 | MCP server (`abaqus-mcp`, 24 tools) | ✅ working |
 | 3 | Autonomous fix loop (deck-repair, stabilization, increment refinement) | ✅ working on real failures |
 | 4 | Model authoring — CAD (STEP/IGES) import + auto-mesh + physics from a spec | ✅ working end-to-end |
 | 4b | Parametric geometry library (block/plate/cylinder/notched bar/L-bracket) | ✅ working end-to-end |
@@ -118,7 +118,14 @@ abaqus_mcp/
     results.py       # .odb extraction (peak stress/disp/PEEQ, reaction force)
     authoring.py     # spec -> meshed model -> flat .inp, via the CAE builder
     spec.py          # simulation-spec schema + validation
-    server.py        # MCP server (stdio)
+    server.py        # MCP tools and resources
+    runs.py          # background runs: start, follow, cancel
+    worker.py        # the detached process behind each run
+    launch.py        # start Abaqus, and stop its whole process tree
+    names.py         # job-name checks
+    validity.py      # can a completed result be believed?
+    sweep.py         # sweeps and the parked-failure queue
+    render.py        # contour plots as images
     meshfix.py       # spec-level repair: refine the mesh and rebuild
     parsers/         # sta.py, msg.py, dat.py
     scripts_py27/    # Py2.7 CAE/ODB scripts -- data files, never imported,
@@ -129,6 +136,10 @@ tests/
     test_parsers_smoke.py
     test_fix_rules.py
     test_meshfix.py
+    test_server.py   # real MCP sessions against a fake solver
+    test_sweep.py
+    test_validity.py
+    test_changelog.py
     test_spec.py
     demo_autocorrect.py
 runs/                # job output (gitignored)
@@ -138,7 +149,7 @@ runs/                # job output (gitignored)
 
 - **Abaqus** (developed against 2022) with a working license, on `PATH` or in
   `C:\SIMULIA\Commands`.
-- **Python 3.9+** for the server. This is *separate* from the Python 2.7 that
+- **Python 3.10+** for the server. This is *separate* from the Python 2.7 that
   Abaqus bundles — do not install anything into the Abaqus interpreter.
 
 ## Install
@@ -282,10 +293,19 @@ was found — followed by `run_simulation`, `autocorrect_simulation`, or
 
 ### Tools
 
-`check_environment`, `run_simulation`, `autocorrect_simulation`,
-`get_job_status`, `read_job_file`, `list_jobs`, `get_spec_template`,
-`get_parametric_spec_template`, `validate_simulation_spec`, `build_model`,
-`build_and_simulate`, `get_results`, `greeting`.
+| Purpose | Tools |
+|---|---|
+| Solve | `run_simulation`, `autocorrect_simulation`, `build_model`, `build_and_simulate` |
+| Follow | `get_run`, `list_runs`, `cancel_run` |
+| Judge | `check_validity`, `get_results`, `render_result_image` |
+| Inspect | `check_environment`, `inspect_deck`, `list_jobs`, `get_job_status`, `read_job_file` |
+| Specs | `get_spec_template`, `validate_simulation_spec` |
+| Sweeps | `start_sweep`, `sweep_status`, `list_parked_failures`, `get_parked_failure`, `apply_reasoned_fix`, `get_fix_log` |
+| Release notes | `whats_new` |
+
+Solving tools return a `run_id` and carry on in the background: follow it with
+`get_run`. Read `outcome` as well as `state`. `completed` means the work finished;
+`valid` means the energy balance supports the answer.
 
 ## Environment overrides
 `ABAQUS_AGENT_COMMAND` (launcher path), `ABAQUS_AGENT_RUNS_DIR` (defaults to
