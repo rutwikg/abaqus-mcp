@@ -25,6 +25,11 @@ an MCP server:
   client. Point the runs directory somewhere isolated.
 - **It consumes licence tokens.** A client that can reach this server can spend
   your Abaqus licences and CPU time.
+- **Live control runs arbitrary Python, if you turn it on.** `cae_run_script`
+  executes whatever the client sends inside your Abaqus/CAE session, with your
+  permissions. It takes a server setting and a menu choice in each Abaqus/CAE
+  session, and is refused over HTTP. Requests are files in your profile, so any
+  program running as you could also send one while control is on.
 - **The MCP server has no authentication of its own.** It speaks stdio and
   trusts whatever launches it, so access control is entirely the client's job.
   Do not expose it over a network transport without putting your own

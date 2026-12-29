@@ -127,6 +127,9 @@ abaqus_mcp/
     validity.py      # can a completed result be believed?
     sweep.py         # sweeps and the parked-failure queue
     render.py        # contour plots as images
+    live.py          # requests to an open Abaqus/CAE window
+    live_tools.py    # the cae_* tools, registered only when switched on
+    cae_plugin/      # the Abaqus/CAE side of live control -- data files
     meshfix.py       # spec-level repair: refine the mesh and rebuild
     parsers/         # sta.py, msg.py, dat.py
     scripts_py27/    # Py2.7 CAE/ODB scripts -- data files, never imported,
@@ -138,6 +141,7 @@ tests/
     test_fix_rules.py
     test_meshfix.py
     test_server.py   # real MCP sessions against a fake solver
+    test_live.py     # the real plug-in in a stand-in window
     test_preflight.py
     test_sweep.py
     test_validity.py
@@ -305,15 +309,47 @@ was found — followed by `run_simulation`, `autocorrect_simulation`, or
 | Specs | `get_spec_template`, `validate_simulation_spec` |
 | Sweeps | `start_sweep`, `sweep_status`, `list_parked_failures`, `get_parked_failure`, `apply_reasoned_fix`, `get_fix_log` |
 | Release notes | `whats_new` |
+| Live, off by default | `cae_status`, `cae_run_script`, `cae_get_result`, `cae_screenshot` |
 
 Solving tools return a `run_id` and carry on in the background: follow it with
 `get_run`. Read `outcome` as well as `state`. `completed` means the work finished;
 `valid` means the energy balance supports the answer.
 
+## Work in an open Abaqus/CAE window
+
+Optional, and off by default. The assistant builds in the window you have open, so
+you can watch, change things yourself and carry on together.
+
+1. Install the plug-in, then restart Abaqus/CAE:
+
+   ```bash
+   abaqus-mcp install-cae-plugin
+   ```
+
+   It goes into `abaqus_plugins` in your home folder. If your site uses another
+   plug-in folder, give its path at the end of the command.
+2. Add `"ABAQUS_AGENT_LIVE_CAE": "1"` to `env` in your MCP client's configuration
+   and restart the client.
+3. In Abaqus/CAE, choose **Plug-ins > Abaqus MCP > Allow AI control**. This is
+   needed in every new session. **Stop AI control** ends it.
+
+Before you use it:
+
+- **It runs Python written by the AI, with your permissions.** Keep your client's
+  approval prompt on for `cae_run_script`.
+- **Abaqus has no undo.** Save your model first.
+- The window freezes while a script runs. Solve through `run_simulation`, which
+  works in the background and judges the result.
+- A copy of every script is kept in `.abaqus-mcp/live` in your home folder.
+
+Tested on Abaqus 2022. It is written for Abaqus 2024 and later too, but not yet
+tested there.
+
 ## Environment overrides
 `ABAQUS_AGENT_COMMAND` (launcher path), `ABAQUS_AGENT_RUNS_DIR` (defaults to
 `./runs` beside wherever the server was launched), `ABAQUS_AGENT_CPUS`,
-`ABAQUS_AGENT_JOB_TIMEOUT`.
+`ABAQUS_AGENT_JOB_TIMEOUT`, `ABAQUS_AGENT_LIVE_CAE` (`1` turns on live control),
+`ABAQUS_AGENT_LIVE_DIR` (where it exchanges files; set it for Abaqus/CAE as well).
 
 ## Contributing
 
