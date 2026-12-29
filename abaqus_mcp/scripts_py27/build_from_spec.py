@@ -25,7 +25,10 @@ def write_result(status, message, **extra):
 
 def to_str(obj):
     """Recursively convert unicode -> bytes str; Abaqus' Py2.7 API rejects
-    unicode strings that json.load produces."""
+    unicode strings that json.load produces. Abaqus 2024 and later run Python 3,
+    where json already gives str and there is no ``unicode`` to convert."""
+    if str is not bytes:
+        return obj
     if isinstance(obj, unicode):  # noqa: F821 (Py2)
         return obj.encode("utf-8")
     if isinstance(obj, dict):

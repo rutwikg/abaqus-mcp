@@ -61,7 +61,7 @@ def main():
     # rather than a Python error.
     vp.setValues(width=200, height=150)
 
-    steps = odb.steps.keys()
+    steps = list(odb.steps.keys())
     if not steps:
         raise RuntimeError("odb has no steps")
     sname = step_name if step_name in steps else steps[-1]

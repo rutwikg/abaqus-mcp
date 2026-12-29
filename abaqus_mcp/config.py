@@ -8,18 +8,20 @@ every value can be overridden with an ABAQUS_AGENT_* environment variable.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import List
 
-# Known install roots to probe when the command is not already on PATH.
-# Newest first so we prefer the most recent release if several are present.
-_WINDOWS_COMMAND_CANDIDATES = [
-    r"C:\SIMULIA\Commands\abaqus.bat",
-    r"C:\SIMULIA\Commands\abq2024.bat",
-    r"C:\SIMULIA\Commands\abq2023.bat",
-    r"C:\SIMULIA\Commands\abq2022.bat",
-]
+# Where a default Windows installation puts its launchers.
+_WINDOWS_COMMANDS = Path(r"C:\SIMULIA\Commands")
+
+
+def _versioned_launchers(folder: Path) -> List[Path]:
+    """abq2026.bat, abq2024.bat, ... newest first."""
+    found = [p for p in folder.glob("abq*.bat") if re.fullmatch(r"abq\d{4}(hf\d+)?", p.stem)]
+    return sorted(found, key=lambda p: p.stem, reverse=True)
 
 
 def _discover_command() -> str:
@@ -27,13 +29,17 @@ def _discover_command() -> str:
     override = os.environ.get("ABAQUS_AGENT_COMMAND")
     if override:
         return override
-    for name in ("abaqus", "abq2024", "abq2023", "abq2022"):
-        found = shutil.which(name)
+    found = shutil.which("abaqus")
+    if found:
+        return found
+    # abaqus.bat is the version the site chose as its default, so prefer it.
+    for candidate in [_WINDOWS_COMMANDS / "abaqus.bat"] + _versioned_launchers(_WINDOWS_COMMANDS):
+        if candidate.is_file():
+            return str(candidate)
+    for year in range(2035, 2019, -1):
+        found = shutil.which("abq%d" % year)
         if found:
             return found
-    for candidate in _WINDOWS_COMMAND_CANDIDATES:
-        if Path(candidate).is_file():
-            return candidate
     # Fall back to the bare name; the caller will get a clear error on first use.
     return "abaqus"
 

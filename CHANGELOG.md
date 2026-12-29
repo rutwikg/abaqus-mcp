@@ -29,6 +29,9 @@ arguments changed; see Upgrading.**
 - `get_run`, `list_runs` and `cancel_run`. Cancelling stops the solver itself.
 - `render_result_image`, returned as an image. The crash that kept it out of 0.3.0
   came from closing the database after the picture had been written.
+- Checks before running, in `inspect_deck` and at the top of each run's summary:
+  mixed units, missing density, lines Abaqus would cut short, a static model with
+  nothing holding it, and no energy output to judge the result by.
 - Job files and this changelog as MCP resources.
 - Sweeps accept designs given as specs. Before, these were always abandoned.
 - `tests/test_server.py`: real MCP sessions and processes, no licence needed.
@@ -42,6 +45,9 @@ arguments changed; see Upgrading.**
   output files were not cleared.
 - A timeout killed the launcher and left the solver running with its licences.
 - `build_and_simulate` crashed when mesh refinement was exhausted.
+- Building models failed on Abaqus 2024 and later, which run Python 3. Fixed from
+  the documented change; not yet tested on those versions. Newer launchers are
+  also found without setting `ABAQUS_AGENT_COMMAND`.
 - Abaqus was always started through `cmd`, so nothing could run on Linux. The new
   path is not yet tested against a Linux installation.
 
