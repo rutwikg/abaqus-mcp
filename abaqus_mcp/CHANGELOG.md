@@ -32,6 +32,10 @@ arguments changed; see Upgrading.**
 - Checks before running, in `inspect_deck` and at the top of each run's summary:
   mixed units, missing density, lines Abaqus would cut short, a static model with
   nothing holding it, and no energy output to judge the result by.
+- **Live control of an open Abaqus/CAE window**, off by default: `cae_status`,
+  `cae_run_script`, `cae_get_result` and `cae_screenshot`. It needs
+  `ABAQUS_AGENT_LIVE_CAE=1`, the plug-in from `abaqus-mcp install-cae-plugin`, and
+  the user choosing Allow AI control in the window. Tested on Abaqus 2022.
 - Job files and this changelog as MCP resources.
 - Sweeps accept designs given as specs. Before, these were always abandoned.
 - `tests/test_server.py`: real MCP sessions and processes, no licence needed.

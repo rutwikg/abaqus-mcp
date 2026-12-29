@@ -35,7 +35,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import __version__, runs
+from . import __version__, live, runs
 from .config import CONFIG
 from .names import InvalidName, check_name, name_from_stem
 from .report import build_report
@@ -131,6 +131,7 @@ class Environment(BaseModel):
     runs_dir: str
     default_cpus: int
     job_timeout_s: int
+    live_cae: str = Field(description="Whether the tools that work in an open Abaqus/CAE window are on")
     advice: Optional[str] = None
 
 
@@ -505,6 +506,9 @@ def check_environment() -> Environment:
         abaqus_command=CONFIG.command, abaqus_available=ok,
         runs_dir=str(Path(CONFIG.runs_dir).resolve()),
         default_cpus=CONFIG.default_cpus, job_timeout_s=CONFIG.job_timeout_s,
+        live_cae="on" if _live_on else (
+            "off. To let this server work in an open Abaqus/CAE window, the user sets "
+            "ABAQUS_AGENT_LIVE_CAE=1 in its configuration (stdio only) and restarts it."),
         advice=None if ok else (
             "No Abaqus launcher was found, so nothing can be solved or built. Put it "
             "on PATH, or set ABAQUS_AGENT_COMMAND to its full path. In a container, "
@@ -917,12 +921,32 @@ def changelog() -> str:
     return whats_new("all")
 
 
+_live_on = False
+
+
+def enable_live_cae() -> None:
+    """Add the cae_* tools. Off by default: they run arbitrary Python."""
+    global _live_on
+    if not _live_on:
+        from .live_tools import register
+        register(tool)
+        _live_on = True
+
+
 def main() -> None:
     """``abaqus-mcp [stdio | streamable-http]``, or set ABAQUS_AGENT_TRANSPORT.
+
+    ``abaqus-mcp install-cae-plugin [folder]`` installs the Abaqus/CAE plug-in
+    that live control needs.
 
     HTTP binds to 127.0.0.1:8000 unless ABAQUS_AGENT_HOST and ABAQUS_AGENT_PORT
     say otherwise. The server has no authentication, so keep it on localhost.
     """
+    if sys.argv[1:2] == ["install-cae-plugin"]:
+        dest = live.install_plugin(*sys.argv[2:3])
+        print("Installed in %s\nRestart Abaqus/CAE, then choose Plug-ins > Abaqus MCP > "
+              "Allow AI control.\nThe server also needs ABAQUS_AGENT_LIVE_CAE=1." % dest)
+        return
     transport = (sys.argv[1] if len(sys.argv) > 1
                  else os.environ.get("ABAQUS_AGENT_TRANSPORT", "stdio"))
     if transport not in ("stdio", "streamable-http"):
@@ -931,6 +955,14 @@ def main() -> None:
         sys.stderr.write("Unknown transport '%s'; use stdio or streamable-http.%s\n"
                          % (transport, extra))
         raise SystemExit(2)
+
+    if live.enabled():
+        if transport == "stdio":
+            enable_live_cae()
+        else:
+            # No authentication here, so anyone reaching the port could run code.
+            sys.stderr.write("[abaqus-mcp] ABAQUS_AGENT_LIVE_CAE ignored: live control "
+                             "works over stdio only.\n")
 
     # stderr only: over stdio, stdout is the protocol channel.
     sys.stderr.write("[abaqus-mcp] v%s, %s, Abaqus: %s (available=%s), runs: %s\n" % (
